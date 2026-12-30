@@ -1,0 +1,21 @@
+META	1798632000	app01	Rocky Linux 9.5 (Blue Onyx)	5.14.0-503.14.1.el9_5.x86_64
+CHECKS	services,disk,reboot,updates,uptime,apache,tomcat,certificates,jobs
+SYSTEMD	yes
+FAILED	tomcat.service	loaded	failed	failed	Apache Tomcat Web Application Container
+DISK	/	xfs	73364480	13131242
+DISK	/data	xfs	524032000	301204100
+INODE	/	36700160	35912004
+INODE	/data	262144000	261870020
+REBOOT	1	needs-restarting -r reports updated core packages
+PKGMGR	dnf
+UPDATES	12	4	openssl-libs, openssl, kernel, kernel-core, glibc, glibc-common, sudo, tzdata, curl, libcurl, rsync, vim-minimal
+LASTPKG	1792065600	tzdata
+UPTIME	9028800
+TOMCAT	/opt/tomcat	9.0.85
+TOMCAT_UNIT	tomcat.service	failed
+CERT	/etc/pki/tls/certs/app01.example.com.crt	CN=app01.example.com	1798279200
+JOB	48213	33600	/bin/sh -c /usr/local/bin/sync-reports.sh
+DSTATE	48230	33540	rsync -a /data/reports/ /mnt/archive/reports/
+LOCK	/var/lock/sync-reports.lock	1798598400	48213	1
+LOCK	/tmp/nightly-export.lock	1798372800	31877	0
+END

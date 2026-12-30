@@ -1,0 +1,338 @@
+#!/usr/bin/env bash
+# linux-server-audit - read-only health and patch audit of Linux servers.
+#
+# Runs lib/collect.sh on each server (locally, or over SSH as `bash -s`),
+# evaluates the results here and prints findings as a table, CSV, JSON or HTML.
+# Nothing is installed or changed on the servers.
+
+set -o pipefail
+
+LSA_VERSION="0.1.0"
+
+_self=${BASH_SOURCE[0]}
+while [[ -L $_self ]]; do
+    _dir=$(cd -P "$(dirname "$_self")" && pwd)
+    _self=$(readlink "$_self")
+    [[ $_self == /* ]] || _self=$_dir/$_self
+done
+LSA_HOME=$(cd -P "$(dirname "$_self")/.." && pwd)
+LSA_COLLECTOR="$LSA_HOME/lib/collect.sh"
+
+# shellcheck source=lib/evaluate.sh
+source "$LSA_HOME/lib/evaluate.sh"
+# shellcheck source=lib/report.sh
+source "$LSA_HOME/lib/report.sh"
+
+usage() {
+    cat <<'EOF'
+Usage: linux-server-audit [options] [host ...]
+
+Audits each host over SSH (user@host works). With no host, audits this machine.
+
+Hosts
+  -f, --hosts-file FILE       One host per line, # starts a comment. "-" reads stdin
+      --local                 Also audit this machine (without SSH)
+  -j, --jobs N                Hosts audited at the same time (default 8)
+
+SSH
+  -u, --ssh-user USER         Remote user
+  -i, --ssh-key FILE          Private key
+  -p, --ssh-port PORT         Port
+  -o, --ssh-option OPT        Extra ssh -o option, repeatable (e.g. StrictHostKeyChecking=accept-new)
+      --sudo                  Run the collector with `sudo -n` (needs passwordless sudo)
+      --connect-timeout SEC   SSH connect timeout (default 10)
+      --timeout SEC           Time limit for one host (default 300)
+
+Checks
+  -c, --check LIST            Comma list, default all:
+                              services,disk,reboot,updates,uptime,apache,tomcat,certificates,jobs
+      --disk-warn PCT         Warning below this % free (default 20)
+      --disk-crit PCT         Fail below this % free (default 10)
+      --inode-warn PCT        Inode warning below this % free (default 20)
+      --inode-crit PCT        Inode fail below this % free (default 10)
+      --update-warn-days N    Warning when the last package update is older (default 35)
+      --uptime-warn-days N    Warning after this many days since boot (default 90)
+      --cert-warn-days N      Warning when a certificate expires within N days (default 30)
+      --job-warn-minutes N    Warning for cron jobs and D-state processes older (default 120)
+      --lock-warn-minutes N   Warning for lock files older (default 120)
+      --apache-min LIST       Minimum Apache versions, one per line: 2.4.62
+      --tomcat-min LIST       Minimum Tomcat versions, one per line: 9.0.98,10.1.34
+      --exclude-service GLOB  Failed unit to ignore, repeatable (e.g. 'fwupd*')
+      --apache-path LIST      Folders searched for bin/httpd or sbin/apache2 (colon list)
+      --tomcat-path LIST      Folders searched for lib/catalina.jar (colon list)
+      --cert-path LIST        Folders searched for .pem/.crt/.cer files (colon list)
+      --lock-path LIST        Folders searched for *.lock, *.lck, LCK..* files (colon list)
+
+Output
+      --format FMT            console (default), csv, json or html on stdout
+      --output FILE           Also write a report, format from the extension
+                              (.csv .json .html). Repeatable
+      --title TEXT            Title of the HTML report
+      --only-problems         Show only Fail, Error and Warning
+      --no-color              No colours in the console table (NO_COLOR also works)
+      --fail-on LEVEL         Exit 1 when a finding is at least: fail (default: Fail or
+                              Error), warning, or never
+      --save-raw DIR          Keep the raw collector output, one file per host
+      --from-raw FILE         Evaluate a saved raw file instead of connecting. Repeatable
+
+  -h, --help                  This help
+      --version               Version
+
+Exit codes: 0 no problems at the --fail-on level, 1 problems found, 2 usage error.
+EOF
+}
+
+die() {
+    printf 'linux-server-audit: %s\n' "$1" >&2
+    exit 2
+}
+
+need_value() {
+    [[ $# -ge 2 && -n $2 ]] || die "$1 needs a value"
+}
+
+is_number() { [[ $1 =~ ^[0-9]+$ ]]; }
+
+hosts=()
+from_raw=()
+outputs=()
+ssh_opts=()
+local_audit=0
+jobs_max=8
+use_sudo=0
+connect_timeout=10
+host_timeout=300
+checks=$LSA_ALL_CHECKS
+format=console
+title="Linux server audit"
+only_problems=0
+color=auto
+fail_on=fail
+save_raw=""
+collector_args=()
+
+read_hosts_file() {
+    local file=$1 line
+    if [[ $file == - ]]; then
+        file=/dev/stdin
+    elif [[ ! -r $file ]]; then
+        die "cannot read hosts file: $file"
+    fi
+    while IFS= read -r line || [[ -n $line ]]; do
+        line=${line%%#*}
+        line=${line//[[:space:]]/}
+        [[ -n $line ]] && hosts+=("$line")
+    done <"$file"
+}
+
+while (($#)); do
+    case $1 in
+        -h | --help) usage; exit 0 ;;
+        --version) printf 'linux-server-audit %s\n' "$LSA_VERSION"; exit 0 ;;
+        -f | --hosts-file) need_value "$@"; read_hosts_file "$2"; shift ;;
+        --local) local_audit=1 ;;
+        -j | --jobs)
+            need_value "$@"
+            if ! is_number "$2" || (($2 == 0)); then die "--jobs needs a number above 0"; fi
+            jobs_max=$2
+            shift
+            ;;
+        -u | --ssh-user) need_value "$@"; ssh_opts+=(-l "$2"); shift ;;
+        -i | --ssh-key) need_value "$@"; ssh_opts+=(-i "$2"); shift ;;
+        -p | --ssh-port) need_value "$@"; is_number "$2" || die "--ssh-port needs a number"; ssh_opts+=(-p "$2"); shift ;;
+        -o | --ssh-option) need_value "$@"; ssh_opts+=(-o "$2"); shift ;;
+        --sudo) use_sudo=1 ;;
+        --connect-timeout) need_value "$@"; is_number "$2" || die "--connect-timeout needs a number"; connect_timeout=$2; shift ;;
+        --timeout) need_value "$@"; is_number "$2" || die "--timeout needs a number"; host_timeout=$2; shift ;;
+        -c | --check)
+            need_value "$@"
+            checks=""
+            IFS=, read -ra _list <<<"${2,,}"
+            for _c in "${_list[@]}"; do
+                _c=${_c// /}
+                [[ -z $_c ]] && continue
+                [[ ",$LSA_ALL_CHECKS," == *",$_c,"* ]] || die "unknown check: $_c (valid: $LSA_ALL_CHECKS)"
+                checks+="${checks:+,}$_c"
+            done
+            [[ -n $checks ]] || die "--check needs at least one check"
+            shift
+            ;;
+        --disk-warn | --disk-crit | --inode-warn | --inode-crit | --update-warn-days | --uptime-warn-days | \
+            --cert-warn-days | --job-warn-minutes | --lock-warn-minutes)
+            need_value "$@"
+            is_number "$2" || die "$1 needs a whole number"
+            _var=${1#--}
+            _var=LSA_${_var//-/_}
+            _var=${_var^^}
+            printf -v "$_var" '%s' "$2"
+            shift
+            ;;
+        --apache-min) need_value "$@"; LSA_APACHE_MIN+="${LSA_APACHE_MIN:+,}$2"; shift ;;
+        --tomcat-min) need_value "$@"; LSA_TOMCAT_MIN+="${LSA_TOMCAT_MIN:+,}$2"; shift ;;
+        --exclude-service) need_value "$@"; LSA_EXCLUDE_SERVICES+="${LSA_EXCLUDE_SERVICES:+ }$2"; shift ;;
+        --apache-path) need_value "$@"; collector_args+=("apache_paths=$2"); shift ;;
+        --tomcat-path) need_value "$@"; collector_args+=("tomcat_paths=$2"); shift ;;
+        --cert-path) need_value "$@"; collector_args+=("cert_paths=$2"); shift ;;
+        --lock-path) need_value "$@"; collector_args+=("lock_paths=$2"); shift ;;
+        --format)
+            need_value "$@"
+            case $2 in console | csv | json | html) format=$2 ;; *) die "unknown format: $2" ;; esac
+            shift
+            ;;
+        --output)
+            need_value "$@"
+            case ${2##*.} in csv | json | html | htm) ;; *) die "cannot tell the format of $2 (use .csv, .json or .html)" ;; esac
+            outputs+=("$2")
+            shift
+            ;;
+        --title) need_value "$@"; title=$2; shift ;;
+        --only-problems) only_problems=1 ;;
+        --no-color) color=never ;;
+        --fail-on)
+            need_value "$@"
+            case $2 in fail | warning | never) fail_on=$2 ;; *) die "--fail-on must be fail, warning or never" ;; esac
+            shift
+            ;;
+        --save-raw) need_value "$@"; save_raw=$2; shift ;;
+        --from-raw) need_value "$@"; [[ -r $2 ]] || die "cannot read $2"; from_raw+=("$2"); shift ;;
+        --) shift; hosts+=("$@"); break ;;
+        -*) die "unknown option: $1 (see --help)" ;;
+        *) hosts+=("$1") ;;
+    esac
+    shift
+done
+
+((LSA_DISK_CRIT <= LSA_DISK_WARN)) || die "--disk-crit must not be above --disk-warn"
+((LSA_INODE_CRIT <= LSA_INODE_WARN)) || die "--inode-crit must not be above --inode-warn"
+collector_args=("checks=$checks" "${collector_args[@]}")
+
+if ((${#hosts[@]} == 0 && ${#from_raw[@]} == 0)); then
+    local_audit=1
+fi
+
+if ((BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 3))); then
+    die "bash 4.3 or later is needed on the machine that runs the audit (this is $BASH_VERSION)"
+fi
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/linux-server-audit.XXXXXX") || die "cannot create a temporary folder"
+trap 'rm -rf "$work"' EXIT
+
+# Command line run on the server. Arguments are quoted for the remote shell.
+remote_command() {
+    local cmd="bash -s --" a
+    ((use_sudo)) && cmd="sudo -n bash -s --"
+    for a in "${collector_args[@]}"; do
+        cmd+=" $(printf '%q' "$a")"
+    done
+    printf '%s' "$cmd"
+}
+
+with_timeout() {
+    if command -v timeout >/dev/null 2>&1; then
+        timeout "$host_timeout" "$@"
+    else
+        "$@"
+    fi
+}
+
+# collect INDEX HOST: writes $work/INDEX.raw, .err and .rc
+collect_host() {
+    local idx=$1 host=$2 rc
+    if [[ $host == "@local" ]]; then
+        if ((use_sudo)); then
+            with_timeout sudo -n bash "$LSA_COLLECTOR" "${collector_args[@]}" >"$work/$idx.raw" 2>"$work/$idx.err"
+        else
+            with_timeout bash "$LSA_COLLECTOR" "${collector_args[@]}" >"$work/$idx.raw" 2>"$work/$idx.err"
+        fi
+        rc=$?
+    else
+        with_timeout ssh -o BatchMode=yes -o ConnectTimeout="$connect_timeout" "${ssh_opts[@]}" \
+            "$host" "$(remote_command)" <"$LSA_COLLECTOR" >"$work/$idx.raw" 2>"$work/$idx.err"
+        rc=$?
+    fi
+    printf '%s\n' "$rc" >"$work/$idx.rc"
+}
+
+targets=()
+((local_audit)) && targets+=("@local")
+targets+=("${hosts[@]}")
+
+running=0
+for i in "${!targets[@]}"; do
+    if ((running >= jobs_max)); then
+        wait -n
+        running=$((running - 1))
+    fi
+    collect_host "$i" "${targets[i]}" &
+    running=$((running + 1))
+done
+wait
+
+findings="$work/findings.tsv"
+: >"$findings"
+
+name_of() {
+    if [[ $1 == "@local" ]]; then
+        uname -n 2>/dev/null || hostname
+    else
+        printf '%s' "$1"
+    fi
+}
+
+for i in "${!targets[@]}"; do
+    name=$(name_of "${targets[i]}")
+    rc=$(cat "$work/$i.rc" 2>/dev/null)
+    if [[ -n $save_raw ]]; then
+        mkdir -p "$save_raw" && cp "$work/$i.raw" "$save_raw/${name//\//_}.raw"
+    fi
+    if grep -q '^META' "$work/$i.raw" 2>/dev/null; then
+        # Output that stops before END is reported by lsa_evaluate.
+        lsa_evaluate "$name" "$work/$i.raw" >>"$findings"
+    else
+        msg=$(grep -v '^[[:space:]]*$' "$work/$i.err" 2>/dev/null | tail -n 1)
+        [[ $rc == 124 ]] && msg="No answer within $host_timeout seconds"
+        [[ -n $msg ]] || msg="No data received (exit code ${rc:-unknown})"
+        lsa_finding "$name" Connection Error "" "$msg" "" "" >>"$findings"
+    fi
+done
+
+for f in "${from_raw[@]}"; do
+    name=${f##*/}
+    name=${name%.raw}
+    lsa_evaluate "$name" "$f" >>"$findings"
+done
+
+shown="$work/shown.tsv"
+if ((only_problems)); then
+    awk -F '\t' '$3 == "Fail" || $3 == "Error" || $3 == "Warning"' "$findings" >"$shown"
+else
+    cp "$findings" "$shown"
+fi
+
+use_color=0
+if [[ $color == auto && -t 1 && -z ${NO_COLOR:-} ]]; then
+    use_color=1
+fi
+
+case $format in
+    console) lsa_report_console "$shown" "$use_color" ;;
+    csv) lsa_report_csv "$shown" ;;
+    json) lsa_report_json "$shown" ;;
+    html) lsa_report_html "$shown" "$title" ;;
+esac
+
+for out in "${outputs[@]}"; do
+    [[ $out == */* ]] && { mkdir -p "${out%/*}" || die "cannot create the folder for $out"; }
+    case ${out##*.} in
+        csv) lsa_report_csv "$shown" >"$out" ;;
+        json) lsa_report_json "$shown" >"$out" ;;
+        html | htm) lsa_report_html "$shown" "$title" >"$out" ;;
+    esac || die "cannot write $out"
+    [[ $format == console ]] && printf 'Report written to %s\n' "$out" >&2
+done
+
+case $fail_on in
+    fail) awk -F '\t' '$3 == "Fail" || $3 == "Error" { bad = 1 } END { exit bad }' "$findings" || exit 1 ;;
+    warning) awk -F '\t' '$3 == "Fail" || $3 == "Error" || $3 == "Warning" { bad = 1 } END { exit bad }' "$findings" || exit 1 ;;
+esac
+exit 0

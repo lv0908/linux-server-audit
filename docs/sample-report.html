@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Linux server audit 2026-12-30</title>
+<style>
+body { font-family: -apple-system, Segoe UI, Arial, sans-serif; margin: 24px; color: #1f2328; }
+h1 { font-size: 22px; margin-bottom: 4px; }
+h2 { font-size: 17px; margin-top: 28px; }
+p.meta { color: #59636e; margin-top: 0; }
+table { border-collapse: collapse; width: 100%; margin-top: 8px; font-size: 13px; }
+th, td { border: 1px solid #d1d9e0; padding: 5px 8px; text-align: left; vertical-align: top; }
+th { background: #f6f8fa; }
+td.n { text-align: right; }
+.Fail { background: #ffebe9; color: #82071e; font-weight: 600; }
+.Error { background: #fff1e5; color: #953800; font-weight: 600; }
+.Warning { background: #fff8c5; color: #7d4e00; }
+.Info { color: #59636e; }
+.Pass { color: #116329; }
+</style>
+</head><body>
+<h1>Linux server audit 2026-12-30</h1>
+<p class="meta">Generated 2026-12-30 12:00 UTC. 3 server(s), 29 finding(s).</p>
+<h2>Summary</h2>
+<table><tr><th>Server</th><th>Fail</th><th>Error</th><th>Warning</th><th>Info</th><th>Pass</th></tr>
+<tr><td>web01</td><td class="n Fail">4</td><td class="n">0</td><td class="n Warning">2</td><td class="n Info">1</td><td class="n Pass">7</td></tr>
+<tr><td>app01</td><td class="n Fail">5</td><td class="n">0</td><td class="n Warning">7</td><td class="n Info">1</td><td class="n Pass">1</td></tr>
+<tr><td>db01</td><td class="n">0</td><td class="n Error">1</td><td class="n">0</td><td class="n">0</td><td class="n">0</td></tr>
+</table>
+<h2>web01</h2>
+<table><tr><th>Status</th><th>Check</th><th>Item</th><th>Detail</th></tr>
+<tr><td class="Fail">Fail</td><td>Apache</td><td>Apache 2.4.58</td><td>Older than the minimum 2.4.62. /usr/sbin/apache2 (service apache2, active)</td></tr>
+<tr><td class="Fail">Fail</td><td>Disk</td><td>/var</td><td>7.0 GB free of 97.9 GB (7.0%), inodes 5.2% free, ext4</td></tr>
+<tr><td class="Fail">Fail</td><td>Disk</td><td>/var inodes</td><td>347,212 inodes free of 6,553,600 (5.2%). Many small files can fill a disk that still shows free space</td></tr>
+<tr><td class="Fail">Fail</td><td>Updates</td><td>Pending updates</td><td>3 update(s) waiting, 2 security: libssl3t64, openssl, linux-image-generic</td></tr>
+<tr><td class="Warning">Warning</td><td>Certificates</td><td>CN=web01.example.com</td><td>Expires 2027-01-11 (12 days left). /etc/letsencrypt/live/web01.example.com/cert.pem</td></tr>
+<tr><td class="Warning">Warning</td><td>Reboot</td><td></td><td>Reboot required: reboot-required flag set by linux-image-6.8.0-51-generic</td></tr>
+<tr><td class="Info">Info</td><td>Tomcat</td><td></td><td>No Tomcat installation found</td></tr>
+<tr><td class="Pass">Pass</td><td>Certificates</td><td></td><td>1 certificate(s) valid for more than 30 days</td></tr>
+<tr><td class="Pass">Pass</td><td>Disk</td><td>/</td><td>13.8 GB free of 39.2 GB (35.2%), inodes 91.5% free, ext4</td></tr>
+<tr><td class="Pass">Pass</td><td>Disk</td><td>/boot</td><td>1.5 GB free of 1.9 GB (80.3%), inodes 99.7% free, ext4</td></tr>
+<tr><td class="Pass">Pass</td><td>Jobs</td><td></td><td>No cron jobs running longer than 120 minutes and no stale lock files</td></tr>
+<tr><td class="Pass">Pass</td><td>Services</td><td></td><td>No failed systemd units</td></tr>
+<tr><td class="Pass">Pass</td><td>Updates</td><td>Last package update</td><td>tzdata updated on 2026-12-11 (19 days ago)</td></tr>
+<tr><td class="Pass">Pass</td><td>Uptime</td><td></td><td>19.2 days since boot at 2026-12-11 07:12. Ubuntu 24.04.1 LTS, kernel 6.8.0-49-generic</td></tr>
+</table>
+<h2>app01</h2>
+<table><tr><th>Status</th><th>Check</th><th>Item</th><th>Detail</th></tr>
+<tr><td class="Fail">Fail</td><td>Certificates</td><td>CN=app01.example.com</td><td>Expired on 2026-12-26 (4 days ago). /etc/pki/tls/certs/app01.example.com.crt</td></tr>
+<tr><td class="Fail">Fail</td><td>Jobs</td><td>/tmp/nightly-export.lock</td><td>Stale lock file: 3.0 days old and its owner pid 31877 is no longer running. Jobs that wait for this lock will not start</td></tr>
+<tr><td class="Fail">Fail</td><td>Services</td><td>tomcat.service</td><td>Apache Tomcat Web Application Container: load loaded, active failed, sub failed</td></tr>
+<tr><td class="Fail">Fail</td><td>Tomcat</td><td>Tomcat 9.0.85</td><td>Older than the minimum 9.0.98. /opt/tomcat (units: tomcat.service failed)</td></tr>
+<tr><td class="Fail">Fail</td><td>Updates</td><td>Pending updates</td><td>12 update(s) waiting, 4 security: openssl-libs, openssl, kernel, kernel-core, glibc, glibc-common, sudo, tzdata, curl, libcurl, rsync, vim-minimal</td></tr>
+<tr><td class="Warning">Warning</td><td>Disk</td><td>/</td><td>12.5 GB free of 70.0 GB (17.8%), inodes 97.8% free, xfs</td></tr>
+<tr><td class="Warning">Warning</td><td>Jobs</td><td>/var/lock/sync-reports.lock</td><td>Lock file 9.3 hours old, held by pid 48213 which is still running</td></tr>
+<tr><td class="Warning">Warning</td><td>Jobs</td><td>cron job pid 48213</td><td>Running for 9.3 hours: /bin/sh -c /usr/local/bin/sync-reports.sh</td></tr>
+<tr><td class="Warning">Warning</td><td>Jobs</td><td>pid 48230 in D state</td><td>Uninterruptible sleep, so it cannot be killed until its I/O returns (often a hung NFS or disk). Running for 9.3 hours: rsync -a /data/reports/ /mnt/archive/reports/</td></tr>
+<tr><td class="Warning">Warning</td><td>Reboot</td><td></td><td>Reboot required: needs-restarting -r reports updated core packages</td></tr>
+<tr><td class="Warning">Warning</td><td>Updates</td><td>Last package update</td><td>tzdata updated on 2026-10-15 (76 days ago)</td></tr>
+<tr><td class="Warning">Warning</td><td>Uptime</td><td></td><td>104.5 days since boot at 2026-09-17 00:00. Rocky Linux 9.5 (Blue Onyx), kernel 5.14.0-503.14.1.el9_5.x86_64</td></tr>
+<tr><td class="Info">Info</td><td>Apache</td><td></td><td>No Apache HTTP Server found</td></tr>
+<tr><td class="Pass">Pass</td><td>Disk</td><td>/data</td><td>287.3 GB free of 499.8 GB (57.4%), inodes 99.8% free, xfs</td></tr>
+</table>
+<h2>db01</h2>
+<table><tr><th>Status</th><th>Check</th><th>Item</th><th>Detail</th></tr>
+<tr><td class="Error">Error</td><td>Connection</td><td></td><td>ssh: connect to host db01 port 22: Connection timed out</td></tr>
+</table>
+</body></html>

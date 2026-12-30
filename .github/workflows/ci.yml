@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck --version
+      - name: Run shellcheck
+        run: shellcheck -x bin/linux-server-audit lib/*.sh tools/*.sh examples/*.sh tests/*.bats tests/helpers/common.bash
+
+  bats:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install bats
+        run: sudo apt-get update -q && sudo apt-get install -y -q bats
+      - run: bats --version
+      - name: Run tests
+        run: bats --print-output-on-failure tests
+
+  live-audit:
+    # Audits the runner for real: once directly and once over SSH to localhost,
+    # which is the same path used for remote servers.
+    runs-on: ubuntu-latest
+    needs: bats
+    steps:
+      - uses: actions/checkout@v4
+      - name: Audit the runner
+        run: |
+          bin/linux-server-audit --fail-on never --apache-min 2.4.62 \
+            --output out/runner-local.html --output out/runner-local.json
+      - name: Set up SSH to localhost
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q openssh-server
+          sudo systemctl start ssh
+          chmod go-w ~
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_audit
+          cat ~/.ssh/id_audit.pub >> ~/.ssh/authorized_keys
+          chmod 600 ~/.ssh/authorized_keys
+      - name: Audit the runner over SSH
+        run: |
+          bin/linux-server-audit --fail-on never -i ~/.ssh/id_audit \
+            -o StrictHostKeyChecking=accept-new localhost \
+            --output out/runner-ssh.html --output out/runner-ssh.json | tee out/runner-ssh.txt
+          if grep -q 'Connection' out/runner-ssh.txt; then echo "SSH audit failed"; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runner-audit
+          path: out/
+
+  distros:
+    # Runs the audit inside other distributions. CentOS 7 checks that the
+    # collector still works with bash 4.2.
+    runs-on: ubuntu-latest
+    needs: bats
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: rockylinux:9
+            prepare: dnf -q -y makecache
+          - image: debian:12
+            prepare: apt-get update -q
+          - image: centos:7
+            prepare: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Audit inside ${{ matrix.image }}
+        run: |
+          docker run --rm -v "$PWD:/src:ro" ${{ matrix.image }} bash -c '
+            set -e
+            ${{ matrix.prepare }} >/dev/null 2>&1 || echo "Package metadata refresh failed, continuing"
+            bash --version | head -n 1
+            bash /src/lib/collect.sh > /tmp/raw.txt
+            cat /tmp/raw.txt
+            tail -n 1 /tmp/raw.txt | grep -qx END
+          ' | tee raw.txt
+      - name: Evaluate the result here
+        run: |
+          name=$(echo '${{ matrix.image }}' | tr ':/' '--')
+          sed -n '/^META/,/^END$/p' raw.txt > "$name.raw"
+          bin/linux-server-audit --no-color --fail-on never --from-raw "$name.raw"

@@ -1,0 +1,18 @@
+META	1798632000	web01	Ubuntu 24.04.1 LTS	6.8.0-49-generic
+CHECKS	services,disk,reboot,updates,uptime,apache,tomcat,certificates,jobs
+SYSTEMD	yes
+DISK	/	ext4	41152736	14520112
+DISK	/var	ext4	102687672	7290824
+DISK	/boot	ext4	1992552	1601340
+INODE	/	2621440	2398711
+INODE	/var	6553600	347212
+INODE	/boot	131072	130761
+REBOOT	1	reboot-required flag set by linux-image-6.8.0-51-generic
+PKGMGR	apt
+UPDATES	3	2	libssl3t64, openssl, linux-image-generic
+LASTPKG	1796979600	tzdata
+UPTIME	1658880
+APACHE	/usr/sbin/apache2	2.4.58	apache2	active
+CERT	/etc/letsencrypt/live/web01.example.com/cert.pem	CN=web01.example.com	1799686800
+CERT	/etc/apache2/ssl/intranet.example.com.crt	CN=intranet.example.com	1816862400
+END

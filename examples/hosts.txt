@@ -1,0 +1,5 @@
+# One host per line. user@host works. Text after # is ignored.
+web01.example.com
+web02.example.com
+app01.example.com
+auditor@db01.example.com   # different login on the database server

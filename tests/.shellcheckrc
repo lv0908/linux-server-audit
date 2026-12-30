@@ -1,0 +1,3 @@
+# Bats sets $stderr, $status and $lines in subshells and stub bodies are
+# single-quoted on purpose, so these checks only give false alarms here.
+disable=SC1091,SC2016,SC2030,SC2031,SC2034,SC2119,SC2120,SC2154

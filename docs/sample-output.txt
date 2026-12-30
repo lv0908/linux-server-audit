@@ -1,0 +1,31 @@
+Host  Check        Status  Item                        Detail
+----  -----        ------  ----                        ------
+web01 Services     Pass                                No failed systemd units
+web01 Disk         Pass    /                           13.8 GB free of 39.2 GB (35.2%), inodes 91.5% free, ext4
+web01 Disk         Fail    /var                        7.0 GB free of 97.9 GB (7.0%), inodes 5.2% free, ext4
+web01 Disk         Fail    /var inodes                 347,212 inodes free of 6,553,600 (5.2%). Many small files can fill a disk that still shows free space
+web01 Disk         Pass    /boot                       1.5 GB free of 1.9 GB (80.3%), inodes 99.7% free, ext4
+web01 Reboot       Warning                             Reboot required: reboot-required flag set by linux-image-6.8.0-51-generic
+web01 Updates      Fail    Pending updates             3 update(s) waiting, 2 security: libssl3t64, openssl, linux-image-generic
+web01 Updates      Pass    Last package update         tzdata updated on 2026-12-11 (19 days ago)
+web01 Uptime       Pass                                19.2 days since boot at 2026-12-11 07:12. Ubuntu 24.04.1 LTS, kernel 6.8.0-49-generic
+web01 Apache       Fail    Apache 2.4.58               Older than the minimum 2.4.62. /usr/sbin/apache2 (service apache2, active)
+web01 Tomcat       Info                                No Tomcat installation found
+web01 Certificates Warning CN=web01.example.com        Expires 2027-01-11 (12 days left). /etc/letsencrypt/live/web01.example.com/cert.pem
+web01 Certificates Pass                                1 certificate(s) valid for more than 30 days
+web01 Jobs         Pass                                No cron jobs running longer than 120 minutes and no stale lock files
+app01 Services     Fail    tomcat.service              Apache Tomcat Web Application Container: load loaded, active failed, sub failed
+app01 Disk         Warning /                           12.5 GB free of 70.0 GB (17.8%), inodes 97.8% free, xfs
+app01 Disk         Pass    /data                       287.3 GB free of 499.8 GB (57.4%), inodes 99.8% free, xfs
+app01 Reboot       Warning                             Reboot required: needs-restarting -r reports updated core packages
+app01 Updates      Fail    Pending updates             12 update(s) waiting, 4 security: openssl-libs, openssl, kernel, kernel-core, glibc, glibc-common, sudo, tzdata, curl, libcurl, rsync, vim-minimal
+app01 Updates      Warning Last package update         tzdata updated on 2026-10-15 (76 days ago)
+app01 Uptime       Warning                             104.5 days since boot at 2026-09-17 00:00. Rocky Linux 9.5 (Blue Onyx), kernel 5.14.0-503.14.1.el9_5.x86_64
+app01 Apache       Info                                No Apache HTTP Server found
+app01 Tomcat       Fail    Tomcat 9.0.85               Older than the minimum 9.0.98. /opt/tomcat (units: tomcat.service failed)
+app01 Certificates Fail    CN=app01.example.com        Expired on 2026-12-26 (4 days ago). /etc/pki/tls/certs/app01.example.com.crt
+app01 Jobs         Warning cron job pid 48213          Running for 9.3 hours: /bin/sh -c /usr/local/bin/sync-reports.sh
+app01 Jobs         Warning pid 48230 in D state        Uninterruptible sleep, so it cannot be killed until its I/O returns (often a hung NFS or disk). Running for 9.3 hours: rsync -a /data/reports/ /mnt/archive/reports/
+app01 Jobs         Warning /var/lock/sync-reports.lock Lock file 9.3 hours old, held by pid 48213 which is still running
+app01 Jobs         Fail    /tmp/nightly-export.lock    Stale lock file: 3.0 days old and its owner pid 31877 is no longer running. Jobs that wait for this lock will not start
+db01  Connection   Error                               ssh: connect to host db01 port 22: Connection timed out
