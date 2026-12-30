@@ -107,6 +107,17 @@ Conf libssl3t64 (3.0.13-0ubuntu3.5 Ubuntu:24.04/noble-security [amd64])"
     grep -q '^apt-get -s ' "$CALLS"
 }
 
+@test "updates: apt falls back to package file lists when the dpkg logs are rotated" {
+    apt_system
+    : >"$ROOT/var/log/dpkg.log"
+    mkdir -p "$ROOT/var/lib/dpkg/info"
+    touch -d '2026-11-02 10:00:00 UTC' "$ROOT/var/lib/dpkg/info/bash.list"
+    touch -d '2026-12-01 08:30:00 UTC' "$ROOT/var/lib/dpkg/info/libssl3t64:amd64.list"
+    touch -d '2026-12-20 08:30:00 UTC' "$ROOT/var/lib/dpkg/info/libssl3t64:amd64.md5sums"
+    run_collector checks=updates
+    [ "$(records LASTPKG)" = "$(tab "$(date -d '2026-12-01 08:30:00 UTC' +%s)" libssl3t64)" ]
+}
+
 @test "updates: apt error is reported" {
     stub_output apt-get "E: Could not open lock file" 100
     run_collector checks=updates
@@ -122,16 +133,17 @@ dnf_system() {
     "RLSA-2024:9997 Moderate/Sec.  openssl-1:3.2.2-6.el9_5.x86_64" ;;
 esac'
     stub rpm 'case "$*" in
-*INSTALLTIME*NAME*) printf "1765000000\ttzdata\n1766000000\topenssl\n1764000000\tbash\n" ;;
+*INSTALLTIME*NAME*) printf "1765000000\ttzdata\n1766000000\topenssl\n1764000000\tbash\n1767000000\tgpg-pubkey\n" ;;
 *kernel*) printf "1760000000 5.14.0-427.13.1.el9_4.x86_64\n1766000000 5.14.0-503.15.1.el9_5.x86_64\n" ;;
 esac'
 }
 
-@test "updates: dnf uses the cache only and counts security packages" {
+@test "updates: dnf uses the cache only, security counts only pending packages" {
     dnf_system
     run_collector checks=updates
     [ "$(records PKGMGR)" = "dnf" ]
-    [ "$(records UPDATES)" = "$(tab 2 2 'openssl, kernel')" ]
+    # openssl-libs has an advisory but is not pending, kernel is pending without one.
+    [ "$(records UPDATES)" = "$(tab 2 1 'openssl, kernel')" ]
     [ "$(records LASTPKG)" = "$(tab 1766000000 openssl)" ]
     grep -q '^dnf -q -C check-update' "$CALLS"
 }
@@ -237,9 +249,9 @@ make_cert() { # make_cert FILE CN DAYS CA(TRUE|FALSE)
     [[ ${lines[0]} == /etc/ssl/site/*$'\tCN=web01.example.test\t'"$end" ]]
 }
 
-@test "certificates: openssl missing is reported" {
+@test "certificates: openssl missing skips the check" {
     run_collector checks=certificates
-    [[ $(records ERROR) == certificates$'\t'* ]]
+    [[ $(records SKIP) == certificates$'\t'*"openssl is not installed"* ]]
 }
 
 # --- jobs -------------------------------------------------------------------
@@ -272,6 +284,14 @@ make_cert() { # make_cert FILE CN DAYS CA(TRUE|FALSE)
     [[ ${lines[0]} == /run/lock/sync-reports.lock$'\t'*$'\t4801\t1' ]]
     [[ ${lines[1]} == /tmp/LCK..ttyS0$'\t'*$'\t\t-' ]]
     [[ ${lines[2]} == /tmp/app/export.lock$'\t'*$'\t31877\t0' ]]
+}
+
+@test "jobs: no ps skips the process part, lock files are still read" {
+    mkdir -p "$ROOT/tmp"
+    : >"$ROOT/tmp/a.lock"
+    run_collector checks=jobs lock_paths=/tmp
+    [[ $(records SKIP) == jobs$'\t'*"ps is not installed"* ]]
+    [[ $(records LOCK) == /tmp/a.lock$'\t'* ]]
 }
 
 @test "jobs: ps failure is reported and lock files are still read" {

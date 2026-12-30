@@ -129,7 +129,8 @@ Each finding has these fields (the CSV columns and JSON keys):
 A server that cannot be reached gives one `Connection` / `Error` finding and
 the rest of the audit carries on. A check that fails on a server (for example
 `df` timing out on a hung network mount) gives an `Error` finding for that
-check only.
+check only. A check whose tool is missing on the server (no `openssl` or `ps`
+in a minimal container, for example) gives an `Info` finding instead.
 
 `--output FILE` picks the format from the extension (`.csv`, `.json`,
 `.html`) and can be repeated. `--format` sets what goes to stdout.

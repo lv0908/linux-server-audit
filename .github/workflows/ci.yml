@@ -61,7 +61,8 @@ jobs:
 
   distros:
     # Runs the audit inside other distributions. CentOS 7 checks that the
-    # collector still works with bash 4.2.
+    # collector still works with bash 4.2, and is left bare (its package
+    # mirrors are gone) to show how missing tools are reported.
     runs-on: ubuntu-latest
     needs: bats
     strategy:
@@ -69,9 +70,9 @@ jobs:
       matrix:
         include:
           - image: rockylinux:9
-            prepare: dnf -q -y makecache
+            prepare: dnf -q -y install procps-ng openssl
           - image: debian:12
-            prepare: apt-get update -q
+            prepare: apt-get update -q && apt-get install -y -q procps openssl
           - image: centos:7
             prepare: "true"
     steps:

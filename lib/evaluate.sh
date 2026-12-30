@@ -115,7 +115,7 @@ lsa_service_excluded() {
 lsa_evaluate() {
     local host=$1 raw=$2
     local now="" checks="" collected="" os="" kernel="" ended=0
-    local -a failed=() disk=() inode=() apache=() tomcat=() units=() certs=() jobs=() dstate=() locks=() errors=()
+    local -a failed=() disk=() inode=() apache=() tomcat=() units=() certs=() jobs=() dstate=() locks=() errors=() skips=()
     local systemd="" pkgmgr="" updates="" lastpkg="" reboot="" uptime=""
     local kind rest
 
@@ -144,6 +144,7 @@ lsa_evaluate() {
             DSTATE) dstate+=("$rest") ;;
             LOCK) locks+=("$rest") ;;
             ERROR) errors+=("$rest") ;;
+            SKIP) skips+=("$rest") ;;
             END) ended=1 ;;
         esac
     done <"$raw"
@@ -158,17 +159,34 @@ lsa_evaluate() {
     # Findings for this host are written through this function.
     _f() { lsa_finding "$host" "$1" "$2" "$3" "$4" "${5:-}" "$collected"; }
 
-    local -A errored=()
+    # Errors and skipped checks are reported in the place of their check.
+    local -A errored=() problems=()
     local e echeck emsg
     for e in "${errors[@]}"; do
         IFS=$'\x1f' read -r echeck emsg <<<"${e//$'\t'/$'\x1f'}"
         errored[$echeck]=1
-        _f "$(lsa_check_name "$echeck")" Error "" "$emsg"
+        problems[$echeck]+="Error"$'\x1f'"$emsg"$'\n'
     done
+    for e in "${skips[@]}"; do
+        IFS=$'\x1f' read -r echeck emsg <<<"${e//$'\t'/$'\x1f'}"
+        errored[$echeck]=1
+        problems[$echeck]+="Info"$'\x1f'"$emsg"$'\n'
+    done
+    if [[ -n ${problems[collector]:-} ]]; then
+        while IFS=$'\x1f' read -r estatus emsg; do
+            [[ -n $estatus ]] && _f Collector "$estatus" "" "$emsg"
+        done <<<"${problems[collector]}"
+    fi
 
-    local c
+    local c estatus
     IFS=, read -ra run <<<"$checks"
     for c in "${run[@]}"; do
+        if [[ -n ${problems[$c]:-} ]]; then
+            while IFS=$'\x1f' read -r estatus emsg; do
+                [[ -n $estatus ]] && _f "$(lsa_check_name "$c")" "$estatus" "" "$emsg"
+            done <<<"${problems[$c]}"
+        fi
+        # Disk and jobs report what they did collect, the others stop here.
         [[ -n ${errored[$c]:-} ]] && [[ $c != disk && $c != jobs ]] && continue
         case $c in
             services) _lsa_eval_services ;;

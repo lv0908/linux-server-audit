@@ -141,6 +141,17 @@ collect_updates_apt() {
         line=$(grep ' upgrade ' "$log" | tail -n 1)
         [[ -n $line ]] && break
     done
+    if [[ -z ${line:-} && -d $R/var/lib/dpkg/info ]]; then
+        # Logs rotated away: use the newest package file list instead.
+        local newest
+        newest=$(find "$R/var/lib/dpkg/info" -maxdepth 1 -name '*.list' -printf '%T@ %f\n' 2>/dev/null | sort -n | tail -n 1)
+        if [[ -n $newest ]]; then
+            local f=${newest#* }
+            f=${f%.list}
+            emit LASTPKG "${newest%%.*}" "${f%%:*}"
+            return
+        fi
+    fi
     if [[ -n ${line:-} ]]; then
         # 2026-12-11 06:25:01 upgrade openssl:amd64 3.0.13-0ubuntu3.4 3.0.13-0ubuntu3.5
         local when pkg
@@ -169,19 +180,27 @@ collect_updates_rpm() {
         else
             secout=$(yum -q -C updateinfo list security 2>/dev/null) && sec=""
         fi
-        if [[ -z $sec ]]; then
-            sec=$(awk 'NF >= 3 && $2 ~ /\// { print $3 }' <<<"$secout" | sort -u | grep -c .)
-        fi
+        # A package counts as a security update when its name is in both lists.
+        # updateinfo prints name-[epoch:]version-release.arch.
         awk -v sec="$sec" '
+            FNR == 1 { part++ }
+            part == 1 {
+                if (sec == "" && NF >= 3 && $2 ~ /\//) {
+                    n = $3; sub(/\.[^.]*$/, "", n); sub(/-[^-]*-[^-]*$/, "", n); S[n] = 1
+                }
+                next
+            }
             /^(Obsoleting|Security:)/ { stop = 1 }
             !stop && NF == 3 && $1 ~ /\./ {
-                n++; name = $1; sub(/\.[^.]*$/, "", name)
-                if (n <= 15) names = names (n > 1 ? ", " : "") name
+                c++; name = $1; sub(/\.[^.]*$/, "", name)
+                if (!(name in seen)) { seen[name] = 1; if (++k <= 15) names = names (k > 1 ? ", " : "") name }
+                if (name in S) s++
             }
-            END { printf "UPDATES\t%d\t%s\t%s\n", n, sec, names }' <<<"$out"
+            END { printf "UPDATES\t%d\t%s\t%s\n", c, (sec == "" ? s + 0 : "-"), names }' <(printf '%s\n' "$secout") <(printf '%s\n' "$out")
     fi
     local last
-    last=$(rpm -qa --qf '%{INSTALLTIME}\t%{NAME}\n' 2>/dev/null | sort -n | tail -n 1)
+    # gpg-pubkey entries are imported signing keys, not packages.
+    last=$(rpm -qa --qf '%{INSTALLTIME}\t%{NAME}\n' 2>/dev/null | grep -v $'\tgpg-pubkey$' | sort -n | tail -n 1)
     emit LASTPKG "${last%%$'\t'*}" "${last#*$'\t'}"
 }
 
@@ -294,7 +313,7 @@ collect_tomcat() {
 
 collect_certificates() {
     if ! have openssl; then
-        emit ERROR certificates "openssl is not installed"
+        emit SKIP certificates "openssl is not installed, so certificates were not checked"
         return
     fi
     local -A seen=()
@@ -325,7 +344,9 @@ collect_certificates() {
 
 collect_jobs() {
     local out
-    if ! out=$(ps -eo pid=,ppid=,etimes=,stat=,comm=,args= 2>&1); then
+    if ! have ps; then
+        emit SKIP jobs "ps is not installed, so cron jobs and D-state processes were not checked"
+    elif ! out=$(ps -eo pid=,ppid=,etimes=,stat=,comm=,args= 2>&1); then
         emit ERROR jobs "ps failed: $out"
     else
         # JOB: processes started by cron (the job's own shell or command).

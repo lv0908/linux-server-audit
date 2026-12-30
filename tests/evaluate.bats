@@ -60,6 +60,15 @@ setup() {
     [ "$(printf '%s\n' "$output" | grep -c .)" -eq 1 ]
 }
 
+@test "a skipped check is Info, in the place of its check" {
+    raw_file "$(tab CHECKS uptime,certificates,jobs)" "$(tab UPTIME 3600)" \
+        "$(tab SKIP certificates 'openssl is not installed, so certificates were not checked')" \
+        "$(tab SKIP jobs 'ps is not installed')" "$(tab ERROR jobs 'odd')"
+    evaluate
+    [ "$(printf '%s\n' "$output" | cut -f2,3 | tr '\t\n' ': ')" = "Uptime:Pass Certificates:Info Jobs:Error Jobs:Info " ]
+    ! finding Certificates Info "" | grep -q "No server certificates" || false
+}
+
 @test "every finding has seven fields and the collection time" {
     raw_file "$(tab CHECKS uptime)" "$(tab UPTIME 3600)"
     evaluate
